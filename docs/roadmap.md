@@ -46,28 +46,29 @@ pytest                     # 3 passed, 1 skipped (live test skips when DB is off
 
 ---
 
-## Phase 1 — APOD: Fetch and Store ⬜
+## Phase 1 — APOD: Fetch and Store ✅
 
 **Goal:** Call the NASA APOD API, obtain the daily image entry, and store it in PostgreSQL without duplicates.
 
 ### Tasks
 
-- ⬜ Add the `apod_entries` table to `sql/schema.sql` (alongside the existing `articles` table)
-- ⬜ `src/misty/models.py` — `@dataclass` for `ApodEntry` (all fields from the `apod_entries` table)
-- ⬜ `src/misty/apod.py` — HTTP client for the APOD API (`https://science.nasa.gov/wp-json/wp/v2/apod-basic`):
-  - The new API allows you to use DEMO_KEY by default. For a daily APOD request, you don't need to register or add another variable to your .env file.
-  - Fetches today's entry (or a specific date)
-  - Deserialises the JSON response into an `ApodEntry`
-  - Handles errors: missing HD URL, video days (`media_type = 'video'`), API rate limits
-  - Ensure the APOD client supports fetching entries for specific past dates, not just today's entry. Verify that historical entries can also be stored correctly, allowing Misty to retrieve missed daily images
-- ⬜ `src/misty/storage.py` — add `save_apod_entry` using `INSERT ... ON CONFLICT (apod_date) DO NOTHING`
-- ⬜ `src/misty/main.py` — minimal orchestrator: load settings → fetch APOD → save if new → log result
-- ⬜ `tests/test_apod.py` — unit tests using a mocked API response (no real HTTP calls)
-- ⬜ Add `httpx` to `requirements.txt` (HTTP client for the NASA API)
+- ✅ Add the `apod_entries` table to `sql/schema.sql` (alongside the existing `articles` table)
+- ✅ Keep `NASA_API_KEY` in `.env.example` and `config.py` (default `DEMO_KEY`) for future NASA APIs
+- ✅ `src/misty/models.py` — `@dataclass` for `ApodEntry` (all fields from `apod_entries`)
+- ✅ `src/misty/apod.py` — HTTP client for `https://science.nasa.gov/wp-json/wp/v2/apod-basic`:
+  - `fetch_apod()` fetches the latest entry when `target_date=None`, or `/apod-basic/<YYMMDD>` for a specific date
+  - `parse_apod_date()` accepts both `YYMMDD` (`260101`) and `YYYY-MM-DD` (`2026-01-01`)
+  - Maps `permalink`, `hdurl`, `alt` → `alt_text`, `copyright`, `media_type`, `explanation`, `title`, `date`
+  - Handles errors: missing optional fields, video days (`media_type = 'video'`), HTTP errors, invalid JSON, mismatched date
+- ✅ `src/misty/storage.py` — `save_apod_entry` using `INSERT ... ON CONFLICT (apod_date) DO NOTHING`
+- ✅ `src/misty/main.py` — orchestrator with optional `--date` CLI argument (`YYMMDD` or `YYYY-MM-DD`)
+- ✅ `tests/test_apod.py` and `tests/test_main.py` — unit tests using mocked responses (no real HTTP calls)
+- ✅ `tests/test_storage.py` — schema validation + live insert/deduplication test
+- ✅ Add `httpx` to `requirements.txt` and `pyproject.toml`
 
 ### Verification
 
-Run the pipeline twice in a row for the same date. The first run inserts 1 row; the second inserts 0 (duplicate skipped). Check the row in PostgreSQL and confirm all fields are populated correctly.
+Run `pytest` (all tests pass) and run `python -m misty.main` twice in a row: the first run inserts 1 row; the second skips the duplicate.
 
 ---
 

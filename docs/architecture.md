@@ -1,8 +1,8 @@
 # Architecture — Misty
 
 This document describes the **current** state of Misty's architecture and the planned evolution
-of the system. The project is in **Phase 0**: the infrastructure and configuration layer are
-complete; the pipeline modules do not exist yet.
+of the system. The project is in **Phase 1**: the infrastructure and APOD fetch-and-store
+pipeline are complete; Telegram delivery, feedback, and the RSS news pipeline are planned.
 
 Sections marked ⬜ are planned but not implemented.
 
@@ -23,16 +23,19 @@ debug, and extend one piece at a time.
 
 ---
 
-## Current State (Phase 0)
+## Current State (Phase 1)
 
-Only the infrastructure and configuration layers exist today:
+The infrastructure and APOD collection layers are implemented:
 
 - **Docker Compose** runs PostgreSQL 16 in a container on `localhost:5432`.
-- **`src/misty/config.py`** loads `DATABASE_URL` from `.env` and validates it at startup.
-- **`src/misty/storage.py`** can open a connection, run `SELECT 1`, apply the schema, and check whether the `articles` table exists.
-- **`sql/schema.sql`** defines the `articles` table — the foundation for the news pipeline (Phase 4). The `apod_entries` table will be added in Phase 1.
+- **`src/misty/config.py`** loads `DATABASE_URL` and `NASA_API_KEY` from `.env`.
+- **`src/misty/models.py`** defines the `ApodEntry` dataclass.
+- **`src/misty/apod.py`** fetches APOD entries from `https://science.nasa.gov/wp-json/wp/v2/apod-basic` (latest or `/<YYMMDD>` for a specific date) using `httpx`.
+- **`src/misty/storage.py`** connects to PostgreSQL, applies `sql/schema.sql`, and inserts APOD entries with `ON CONFLICT (apod_date) DO NOTHING`.
+- **`src/misty/main.py`** orchestrates the daily APOD fetch-and-store pipeline (with optional `--date`).
+- **`sql/schema.sql`** defines `articles` (Phase 4 foundation) and `apod_entries` (Phase 1).
 
-No pipeline modules exist yet.
+Telegram delivery, user feedback, and the RSS news pipeline are planned for Phases 2–4.
 
 ---
 
@@ -47,8 +50,8 @@ flowchart TD
         ENV[".env\nAPI keys, DB URL, tokens"]
         CONFIG["src/misty/config.py ✅\nLoads .env into Settings"]
         STORAGE["src/misty/storage.py ✅\npsycopg SQL helpers"]
-        APOD["src/misty/apod.py ⬜\nFetches APOD from NASA API"]
-        MAIN["src/misty/main.py ⬜\nDaily pipeline orchestrator"]
+        APOD["src/misty/apod.py ✅\nFetches APOD from NASA Science API"]
+        MAIN["src/misty/main.py ✅\nDaily pipeline orchestrator"]
         NOTIFIER["src/misty/notifier.py ⬜\nSends image to Telegram"]
         FEEDBACK["src/misty/feedback_bot.py ⬜\nListens to ratings"]
         COLLECTOR["src/misty/collector.py ⬜\nFetches RSS news (Phase 4)"]
@@ -60,7 +63,7 @@ flowchart TD
     end
 
     subgraph NASA["NASA (External)"]
-        APOD_API["APOD API ⬜\nscience.nasa.gov"]
+        APOD_API["APOD API ✅\nscience.nasa.gov/wp-json/wp/v2/apod-basic"]
     end
 
     subgraph TelegramSvc["Telegram (External)"]
@@ -74,14 +77,12 @@ flowchart TD
     end
 
     ENV --> CONFIG
-    CONFIG --> STORAGE
+    CONFIG --> MAIN
+    MAIN --> APOD
+    APOD_API -->|"HTTPS GET ✅"| APOD
+    APOD -->|"ApodEntry ✅"| MAIN
+    MAIN --> STORAGE
     STORAGE <-->|"SQL ✅"| PG
-
-    CONFIG -.-> MAIN
-    MAIN -.-> APOD
-    APOD_API -.->|"HTTPS GET"| APOD
-    APOD -.->|"ApodEntry"| MAIN
-    MAIN -.-> STORAGE
 
     MAIN -.-> NOTIFIER
     NOTIFIER <-.->|"HTTPS"| TGAPI
@@ -203,9 +204,8 @@ CREATE INDEX IF NOT EXISTS idx_articles_status ON articles (status);
 > This prevents subtle bugs when the local clock, the Docker container, and the RSS feed's
 > timezone all differ.
 
-### `apod_entries` — Phase 1 ⬜ (to be added to `sql/schema.sql`)
+### `apod_entries` — Phase 1 ✅ (in `sql/schema.sql`)
 
-The APOD table will be added in Phase 1 alongside the NASA API client.
 `apod_date DATE PRIMARY KEY` is the natural deduplication key — there is exactly one APOD per
 calendar day. `sent_at` and `telegram_message_id` let the bot avoid re-sending an image and
 allow future interactions.
@@ -216,10 +216,10 @@ CREATE TABLE IF NOT EXISTS apod_entries (
     title               TEXT         NOT NULL,
     explanation         TEXT,
     media_type          TEXT,                       -- 'image', 'video', etc.
-    permalink           TEXT,                       -- canonical page URL
+    permalink           TEXT,                       -- APOD web page URL
     hdurl               TEXT,                       -- HD image URL (may be NULL)
     copyright           TEXT,                       -- attribution / rights holder
-    alt_text            TEXT,                       -- accessibility description
+    alt_text            TEXT,                       -- accessibility description (from 'alt')
     fetched_at          TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     sent_at             TIMESTAMPTZ,                -- set when Telegram delivery is confirmed
     telegram_message_id BIGINT,                     -- Telegram message ID for future reference

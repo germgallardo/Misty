@@ -1,4 +1,4 @@
-"""Unit tests for the daily APOD pipeline orchestrator."""
+"""Unit tests for the daily APOD pipeline orchestrator and CLI."""
 
 from datetime import date
 
@@ -6,7 +6,7 @@ import pytest
 
 from misty.apod import ApodError
 from misty.config import Settings
-from misty.main import run_daily_apod
+from misty.main import main, run_daily_apod
 from misty.models import ApodEntry
 
 
@@ -52,3 +52,37 @@ def test_run_daily_apod_propagates_apod_error(monkeypatch: pytest.MonkeyPatch) -
 
     with pytest.raises(ApodError, match="API down"):
         run_daily_apod(settings)
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected_date"),
+    [
+        ([], None),
+        (["--date", "260101"], date(2026, 1, 1)),
+        (["--date", "2026-01-01"], date(2026, 1, 1)),
+    ],
+)
+def test_main_cli_parses_date_option(
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    expected_date: date | None,
+) -> None:
+    seen_dates: list[date | None] = []
+
+    monkeypatch.setattr(
+        "misty.main.load_settings",
+        lambda: Settings(database_url="postgresql://localhost/test", nasa_api_key="key"),
+    )
+    monkeypatch.setattr(
+        "misty.main.run_daily_apod",
+        lambda settings, target_date=None: seen_dates.append(target_date) or True,
+    )
+
+    exit_code = main(argv)
+
+    assert exit_code == 0
+    assert seen_dates == [expected_date]
+
+
+def test_main_cli_returns_error_on_invalid_date() -> None:
+    assert main(["--date", "invalid-date"]) == 1

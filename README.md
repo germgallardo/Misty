@@ -15,15 +15,17 @@ personalised over time using your feedback history.
 
 ## Current Status
 
-**Phase 0 complete.** The infrastructure layer is in place:
+**Phase 1 complete.** The APOD collection and storage pipeline is working:
 
 - PostgreSQL 16 runs in Docker Compose with a persistent volume.
-- `src/misty/config.py` loads configuration from `.env`.
-- `src/misty/storage.py` connects to PostgreSQL, applies the schema, and verifies the setup.
-- `sql/schema.sql` defines the `articles` table (the foundation for the future news pipeline).
-- Tests pass against both the configuration layer and the database schema.
+- `src/misty/config.py` loads configuration from `.env` (`DATABASE_URL`, `NASA_API_KEY`).
+- `src/misty/models.py` defines the `ApodEntry` dataclass.
+- `src/misty/apod.py` fetches APOD entries from `https://science.nasa.gov/wp-json/wp/v2/apod-basic` using `httpx`.
+- `src/misty/storage.py` manages PostgreSQL connections, schema migrations, and deduplicated APOD inserts (`ON CONFLICT (apod_date) DO NOTHING`).
+- `src/misty/main.py` orchestrates the daily APOD fetch-and-store flow.
+- `sql/schema.sql` defines `articles` (Phase 4 foundation) and `apod_entries` (Phase 1).
 
-The pipeline modules (APOD fetcher, Telegram bot, news collector) are not yet implemented.
+Telegram delivery, user feedback, and the RSS news pipeline are not yet implemented.
 See [`docs/roadmap.md`](docs/roadmap.md) for the full plan.
 
 ---
@@ -100,16 +102,27 @@ Expected output:
 ```
 PostgreSQL connection OK: True
 Table 'articles' exists: True
+Table 'apod_entries' exists: True
 ```
 
-### 6. Run the tests
+### 6. Run the daily APOD pipeline
+
+```powershell
+# Fetch the latest APOD
+python -m misty.main
+
+# Fetch a specific date (YYMMDD or YYYY-MM-DD)
+python -m misty.main --date 260101
+python -m misty.main --date 2026-01-01
+```
+
+### 7. Run the tests
 
 ```powershell
 pytest
 ```
 
-Expected result with PostgreSQL running: **4 passed**.
-If PostgreSQL is stopped, the live connection test is skipped: **3 passed, 1 skipped**.
+If PostgreSQL is stopped, the live database tests are skipped automatically.
 
 ---
 

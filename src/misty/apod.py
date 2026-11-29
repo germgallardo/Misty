@@ -1,6 +1,6 @@
 """Client for the NASA Science APOD API (WordPress apod-basic endpoint)."""
 
-from datetime import date
+from datetime import date, datetime
 
 import httpx
 
@@ -11,6 +11,23 @@ APOD_API_URL = "https://science.nasa.gov/wp-json/wp/v2/apod-basic"
 
 class ApodError(Exception):
     """Raised when fetching or parsing an APOD entry fails."""
+
+
+def parse_apod_date(raw_date: str) -> date:
+    """Parse an APOD date string in YYMMDD or YYYY-MM-DD format into a date.
+
+    Raises:
+        ValueError: If raw_date does not match YYMMDD or YYYY-MM-DD, or is not a valid date.
+    """
+    cleaned = raw_date.strip()
+    for fmt in ("%y%m%d", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(cleaned, fmt).date()
+        except ValueError:
+            continue
+    raise ValueError(
+        f"Invalid APOD date {raw_date!r}. Expected YYMMDD (e.g. 260101) or YYYY-MM-DD (e.g. 2026-01-01)."
+    )
 
 
 def _clean_optional_str(value: object) -> str | None:
@@ -42,34 +59,20 @@ def _parse_apod_item(item: object) -> ApodEntry:
         explanation=_clean_optional_str(item.get("explanation")),
         media_type=_clean_optional_str(item.get("media_type")),
         permalink=_clean_optional_str(item.get("permalink")),
-        url=_clean_optional_str(item.get("url")),
         hdurl=_clean_optional_str(item.get("hdurl")),
         copyright=_clean_optional_str(item.get("copyright")),
         alt_text=_clean_optional_str(item.get("alt")),
     )
 
 
-def _select_entry_payload(payload: object, target_date: date | None) -> dict:
-    """Select the matching APOD item from the API response payload."""
+def _extract_entry_payload(payload: object, target_date: date | None) -> dict:
+    """Extract the target APOD object from either a list or single-object response."""
     if isinstance(payload, dict):
         selected = payload
     elif isinstance(payload, list):
         if not payload:
             raise ApodError("NASA APOD API returned an empty list.")
-        if target_date is None:
-            selected = payload[0]
-        else:
-            target_iso = target_date.isoformat()
-            selected = next(
-                (
-                    item
-                    for item in payload
-                    if isinstance(item, dict) and item.get("date") == target_iso
-                ),
-                None,
-            )
-            if selected is None:
-                raise ApodError(f"No APOD entry found for {target_iso}.")
+        selected = payload[0]
     else:
         raise ApodError("Unexpected APOD response format: expected a JSON list or object.")
 
@@ -88,18 +91,24 @@ def fetch_apod(
 ) -> ApodEntry:
     """Fetch an APOD entry from NASA Science's apod-basic endpoint.
 
-    The endpoint returns a list of recent APOD entries ordered newest-first.
-    When target_date is provided, the matching date is selected from the response.
+    When target_date is None, fetches the general endpoint and returns the latest entry.
+    When target_date is provided, fetches /apod-basic/<YYMMDD> directly.
 
     Raises:
         ApodError: On network failures, HTTP errors, missing dates, or invalid JSON.
     """
+    url = (
+        f"{APOD_API_URL}/{target_date.strftime('%y%m%d')}"
+        if target_date is not None
+        else APOD_API_URL
+    )
+
     try:
         if client is not None:
-            response = client.get(APOD_API_URL, timeout=15.0)
+            response = client.get(url, timeout=15.0)
         else:
             with httpx.Client(timeout=15.0) as owned_client:
-                response = owned_client.get(APOD_API_URL)
+                response = owned_client.get(url)
         response.raise_for_status()
         payload = response.json()
     except httpx.HTTPStatusError as exc:
@@ -110,5 +119,5 @@ def fetch_apod(
     except ValueError as exc:
         raise ApodError("NASA APOD API returned invalid JSON.") from exc
 
-    item = _select_entry_payload(payload, target_date)
+    item = _extract_entry_payload(payload, target_date)
     return _parse_apod_item(item)

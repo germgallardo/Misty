@@ -14,3 +14,19 @@ CREATE TABLE IF NOT EXISTS articles (
 );
 
 CREATE INDEX IF NOT EXISTS idx_articles_status ON articles (status);
+
+CREATE TABLE IF NOT EXISTS apod_entries (
+    apod_date DATE PRIMARY KEY,
+    title TEXT NOT NULL,
+    explanation TEXT,
+    media_type TEXT,
+    permalink TEXT,
+    hdurl TEXT,
+    copyright TEXT,
+    alt_text TEXT,
+    fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    sent_at TIMESTAMPTZ,
+    telegram_message_id BIGINT,
+    rating SMALLINT,
+    is_favorite BOOLEAN NOT NULL DEFAULT FALSE
+);

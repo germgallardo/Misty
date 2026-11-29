@@ -17,8 +17,8 @@ def test_run_daily_apod_fetches_and_saves_entry(monkeypatch: pytest.MonkeyPatch)
     def fake_init_schema(database_url: str) -> None:
         calls.append(f"init:{database_url}")
 
-    def fake_fetch_apod(api_key: str, target_date: date | None = None) -> ApodEntry:
-        calls.append(f"fetch:{api_key}:{target_date}")
+    def fake_fetch_apod(target_date: date | None = None) -> ApodEntry:
+        calls.append(f"fetch:{target_date}")
         return expected_entry
 
     def fake_save_apod_entry(database_url: str, entry: ApodEntry) -> bool:
@@ -35,7 +35,7 @@ def test_run_daily_apod_fetches_and_saves_entry(monkeypatch: pytest.MonkeyPatch)
     assert inserted is True
     assert calls == [
         "init:postgresql://localhost/test",
-        "fetch:key123:2026-11-28",
+        "fetch:2026-11-28",
         "save:2026-11-28",
     ]
 

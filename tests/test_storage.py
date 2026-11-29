@@ -56,6 +56,7 @@ def test_schema_file_contains_expected_apod_entries_columns() -> None:
         "explanation TEXT",
         "media_type TEXT",
         "permalink TEXT",
+        "url TEXT",
         "hdurl TEXT",
         "copyright TEXT",
         "alt_text TEXT",
@@ -95,9 +96,11 @@ def test_save_apod_entry_inserts_and_skips_duplicate() -> None:
         title="Test APOD Entry",
         explanation="Test explanation",
         media_type="image",
-        permalink="https://apod.nasa.gov/apod/image/test.jpg",
-        hdurl="https://apod.nasa.gov/apod/image/test_hd.jpg",
+        permalink="https://science.nasa.gov/image-article/test/",
+        url="https://assets.science.nasa.gov/dynamicimage/test.jpg",
+        hdurl="https://assets.science.nasa.gov/dynamicimage/test_hd.jpg",
         copyright="NASA",
+        alt_text="Test alt text",
     )
 
     with get_connection(database_url) as conn:

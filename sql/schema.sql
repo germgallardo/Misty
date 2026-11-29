@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS apod_entries (
     explanation TEXT,
     media_type TEXT,
     permalink TEXT,
+    url TEXT,
     hdurl TEXT,
     copyright TEXT,
     alt_text TEXT,
@@ -30,3 +31,6 @@ CREATE TABLE IF NOT EXISTS apod_entries (
     rating SMALLINT,
     is_favorite BOOLEAN NOT NULL DEFAULT FALSE
 );
+
+ALTER TABLE apod_entries
+    ADD COLUMN IF NOT EXISTS url TEXT;

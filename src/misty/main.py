@@ -17,7 +17,7 @@ def run_daily_apod(settings: Settings, target_date: date | None = None) -> bool:
         True if a new entry was inserted, False if it was already stored.
     """
     init_schema(settings.database_url)
-    entry = fetch_apod(settings.nasa_api_key, target_date=target_date)
+    entry = fetch_apod(target_date=target_date)
     inserted = save_apod_entry(settings.database_url, entry)
 
     if inserted:

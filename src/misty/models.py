@@ -13,7 +13,6 @@ class ApodEntry:
     explanation: str | None = None
     media_type: str | None = None
     permalink: str | None = None
-    url: str | None = None
     hdurl: str | None = None
     copyright: str | None = None
     alt_text: str | None = None

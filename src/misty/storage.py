@@ -58,12 +58,11 @@ def save_apod_entry(database_url: str, entry: ApodEntry) -> bool:
             explanation,
             media_type,
             permalink,
-            url,
             hdurl,
             copyright,
             alt_text
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (apod_date) DO NOTHING
         RETURNING apod_date;
     """
@@ -73,7 +72,6 @@ def save_apod_entry(database_url: str, entry: ApodEntry) -> bool:
         entry.explanation,
         entry.media_type,
         entry.permalink,
-        entry.url,
         entry.hdurl,
         entry.copyright,
         entry.alt_text,

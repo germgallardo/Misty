@@ -9,6 +9,7 @@ from telegram.ext import Application, CommandHandler, ContextTypes
 
 from misty.apod import ApodError, parse_apod_date
 from misty.config import Settings, load_settings, require_telegram_settings
+from misty.logging_config import setup_logging
 from misty.main import get_or_fetch_apod
 from misty.notifier import send_apod_message
 from misty.storage import init_schema, mark_manual_sent, record_apod_request
@@ -107,10 +108,7 @@ def create_application(settings: Settings) -> Application:
 
 def main() -> int:
     """Run the interactive Telegram bot with long polling."""
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
+    setup_logging()
     try:
         settings = load_settings()
         require_telegram_settings(settings)

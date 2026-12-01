@@ -9,6 +9,7 @@ from telegram.error import TelegramError
 
 from misty.apod import ApodError, fetch_apod, parse_apod_date
 from misty.config import Settings, load_settings, require_telegram_settings
+from misty.logging_config import setup_logging
 from misty.models import ApodEntry
 from misty.notifier import send_apod_sync
 from misty.storage import (
@@ -88,10 +89,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the daily Misty pipeline from CLI."""
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
+    setup_logging()
     args = _build_parser().parse_args(argv)
 
     try:

@@ -1,57 +1,178 @@
 """Unit tests for the daily APOD pipeline orchestrator and CLI."""
 
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
+from telegram.error import TelegramError
 
-from misty.apod import ApodError
 from misty.config import Settings
-from misty.main import main, run_daily_apod
+from misty.main import get_or_fetch_apod, main, run_daily_apod
 from misty.models import ApodEntry
 
 
-def test_run_daily_apod_fetches_and_saves_entry(monkeypatch: pytest.MonkeyPatch) -> None:
-    expected_entry = ApodEntry(apod_date=date(2026, 11, 28), title="Test Nebula")
+def test_get_or_fetch_apod_uses_cache_without_calling_nasa(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cached = ApodEntry(apod_date=date(2026, 1, 1), title="Cached APOD")
+    nasa_called = False
+
+    def fake_get(database_url: str, apod_date: date):
+        return cached
+
+    def fake_fetch(*args, **kwargs):
+        nonlocal nasa_called
+        nasa_called = True
+        return cached
+
+    monkeypatch.setattr("misty.main.get_apod_entry", fake_get)
+    monkeypatch.setattr("misty.main.fetch_apod", fake_fetch)
+
+    result = get_or_fetch_apod("postgresql://localhost/test", target_date=date(2026, 1, 1))
+
+    assert result == cached
+    assert nasa_called is False
+
+
+def test_get_or_fetch_apod_fetches_from_nasa_when_not_cached(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fetched = ApodEntry(apod_date=date(2026, 1, 1), title="Fresh APOD")
     calls: list[str] = []
 
-    def fake_init_schema(database_url: str) -> None:
-        calls.append(f"init:{database_url}")
+    monkeypatch.setattr(
+        "misty.main.get_apod_entry",
+        lambda db, d: fetched if "save" in calls else None,
+    )
+    monkeypatch.setattr(
+        "misty.main.fetch_apod",
+        lambda target_date=None: calls.append(f"fetch:{target_date}") or fetched,
+    )
+    monkeypatch.setattr(
+        "misty.main.save_apod_entry",
+        lambda db, entry: calls.append(f"save:{entry.apod_date}") or True,
+    )
 
-    def fake_fetch_apod(target_date: date | None = None) -> ApodEntry:
-        calls.append(f"fetch:{target_date}")
-        return expected_entry
+    result = get_or_fetch_apod("postgresql://localhost/test", target_date=date(2026, 1, 1))
 
-    def fake_save_apod_entry(database_url: str, entry: ApodEntry) -> bool:
-        calls.append(f"save:{entry.apod_date}")
-        return True
-
-    monkeypatch.setattr("misty.main.init_schema", fake_init_schema)
-    monkeypatch.setattr("misty.main.fetch_apod", fake_fetch_apod)
-    monkeypatch.setattr("misty.main.save_apod_entry", fake_save_apod_entry)
-
-    settings = Settings(database_url="postgresql://localhost/test", nasa_api_key="key123")
-    inserted = run_daily_apod(settings, target_date=date(2026, 11, 28))
-
-    assert inserted is True
-    assert calls == [
-        "init:postgresql://localhost/test",
-        "fetch:2026-11-28",
-        "save:2026-11-28",
-    ]
+    assert result == fetched
+    assert calls == ["fetch:2026-01-01", "save:2026-01-01"]
 
 
-def test_run_daily_apod_propagates_apod_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("misty.main.init_schema", lambda _: None)
+def test_run_daily_apod_manual_cli_records_cli_without_telegram(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entry = ApodEntry(apod_date=date(2026, 11, 28), title="Test Nebula")
+    calls: list[str] = []
 
-    def fake_fetch_apod(*args, **kwargs):
-        raise ApodError("API down")
+    monkeypatch.setattr("misty.main.init_schema", lambda db: calls.append("init"))
+    monkeypatch.setattr(
+        "misty.main.get_or_fetch_apod",
+        lambda db, target_date=None: calls.append(f"resolve:{target_date}") or entry,
+    )
+    monkeypatch.setattr(
+        "misty.main.record_apod_request",
+        lambda db, d, t, source: calls.append(f"record:{d}:{source}"),
+    )
+    monkeypatch.setattr(
+        "misty.main.send_apod_sync",
+        lambda *args: calls.append("send") or 1,
+    )
 
-    monkeypatch.setattr("misty.main.fetch_apod", fake_fetch_apod)
+    settings = Settings(database_url="postgresql://localhost/test")
+    result = run_daily_apod(settings, target_date=date(2026, 11, 28))
 
-    settings = Settings(database_url="postgresql://localhost/test", nasa_api_key="key123")
+    assert result is True
+    assert calls == ["init", "resolve:2026-11-28", "record:2026-11-28:cli"]
 
-    with pytest.raises(ApodError, match="API down"):
-        run_daily_apod(settings)
+
+def test_run_daily_apod_sends_and_marks_daily_when_unsent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entry = ApodEntry(apod_date=date(2026, 11, 29), title="Today APOD", daily_sent_at=None)
+    calls: list[str] = []
+
+    monkeypatch.setattr("misty.main.init_schema", lambda db: calls.append("init"))
+    monkeypatch.setattr("misty.main.get_or_fetch_apod", lambda db, target_date=None: entry)
+    monkeypatch.setattr(
+        "misty.main.record_apod_request",
+        lambda db, d, t, source: calls.append(f"record:{source}"),
+    )
+    monkeypatch.setattr(
+        "misty.main.send_apod_sync",
+        lambda token, chat_id, e: calls.append(f"send:{chat_id}") or 555,
+    )
+    monkeypatch.setattr(
+        "misty.main.mark_daily_sent",
+        lambda db, d, msg_id: calls.append(f"mark_daily:{d}:{msg_id}"),
+    )
+
+    settings = Settings(
+        database_url="postgresql://localhost/test",
+        telegram_bot_token="tok",
+        telegram_chat_id=111,
+    )
+    result = run_daily_apod(settings, target_date=None)
+
+    assert result is True
+    assert calls == ["init", "record:daily", "send:111", "mark_daily:2026-11-29:555"]
+
+
+def test_run_daily_apod_skips_when_already_sent_today(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    already_sent = ApodEntry(
+        apod_date=date(2026, 11, 29),
+        title="Today APOD",
+        daily_sent_at=datetime.now(timezone.utc),
+    )
+    calls: list[str] = []
+
+    monkeypatch.setattr("misty.main.init_schema", lambda db: None)
+    monkeypatch.setattr("misty.main.get_or_fetch_apod", lambda db, target_date=None: already_sent)
+    monkeypatch.setattr("misty.main.record_apod_request", lambda *a, **k: calls.append("record"))
+    monkeypatch.setattr("misty.main.send_apod_sync", lambda *a, **k: calls.append("send"))
+
+    settings = Settings(
+        database_url="postgresql://localhost/test",
+        telegram_bot_token="tok",
+        telegram_chat_id=111,
+    )
+    result = run_daily_apod(settings, target_date=None)
+
+    assert result is False
+    assert calls == []
+
+
+def test_run_daily_apod_does_not_mark_sent_when_telegram_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entry = ApodEntry(apod_date=date(2026, 11, 29), title="Today APOD", daily_sent_at=None)
+    marked = False
+
+    monkeypatch.setattr("misty.main.init_schema", lambda db: None)
+    monkeypatch.setattr("misty.main.get_or_fetch_apod", lambda db, target_date=None: entry)
+    monkeypatch.setattr("misty.main.record_apod_request", lambda *a, **k: None)
+
+    def failing_send(*args):
+        raise TelegramError("network timeout")
+
+    def mark_called(*args):
+        nonlocal marked
+        marked = True
+
+    monkeypatch.setattr("misty.main.send_apod_sync", failing_send)
+    monkeypatch.setattr("misty.main.mark_daily_sent", mark_called)
+
+    settings = Settings(
+        database_url="postgresql://localhost/test",
+        telegram_bot_token="tok",
+        telegram_chat_id=111,
+    )
+
+    with pytest.raises(TelegramError, match="network timeout"):
+        run_daily_apod(settings, target_date=None)
+
+    assert marked is False
 
 
 @pytest.mark.parametrize(
@@ -71,7 +192,7 @@ def test_main_cli_parses_date_option(
 
     monkeypatch.setattr(
         "misty.main.load_settings",
-        lambda: Settings(database_url="postgresql://localhost/test", nasa_api_key="key"),
+        lambda: Settings(database_url="postgresql://localhost/test"),
     )
     monkeypatch.setattr(
         "misty.main.run_daily_apod",

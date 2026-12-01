@@ -15,17 +15,19 @@ personalised over time using your feedback history.
 
 ## Current Status
 
-**Phase 1 complete.** The APOD collection and storage pipeline is working:
+**Phase 2 complete.** The APOD collection, persistence, and Telegram delivery system is working:
 
 - PostgreSQL 16 runs in Docker Compose with a persistent volume.
-- `src/misty/config.py` loads configuration from `.env` (`DATABASE_URL`, `NASA_API_KEY`).
+- `src/misty/config.py` loads `DATABASE_URL`, `NASA_API_KEY`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_CHAT_ID` from `.env`.
 - `src/misty/models.py` defines the `ApodEntry` dataclass.
 - `src/misty/apod.py` fetches APOD entries from `https://science.nasa.gov/wp-json/wp/v2/apod-basic` using `httpx`.
-- `src/misty/storage.py` manages PostgreSQL connections, schema migrations, and deduplicated APOD inserts (`ON CONFLICT (apod_date) DO NOTHING`).
-- `src/misty/main.py` orchestrates the daily APOD fetch-and-store flow.
-- `sql/schema.sql` defines `articles` (Phase 4 foundation) and `apod_entries` (Phase 1).
+- `src/misty/storage.py` manages PostgreSQL connections, schema migrations, cached lookups, transactional request history (`apod_requests`), and delivery tracking (`daily_sent_at`, `last_sent_at`).
+- `src/misty/notifier.py` sends APOD images/videos and explanations to Telegram via `python-telegram-bot`.
+- `src/misty/bot.py` runs an authorized long-polling Telegram bot (`/start`, `/apod`, `/apod YYMMDD`, `/apod YYYY-MM-DD`).
+- `src/misty/main.py` orchestrates daily automatic Telegram delivery (`python -m misty.main`) and manual CLI fetches (`python -m misty.main --date ...`).
+- `sql/schema.sql` defines `articles` (Phase 4 foundation), `apod_entries`, and `apod_requests`.
 
-Telegram delivery, user feedback, and the RSS news pipeline are not yet implemented.
+Interactive ratings (Phase 3) and the RSS news pipeline (Phase 4) are not yet implemented.
 See [`docs/roadmap.md`](docs/roadmap.md) for the full plan.
 
 ---
@@ -103,17 +105,21 @@ Expected output:
 PostgreSQL connection OK: True
 Table 'articles' exists: True
 Table 'apod_entries' exists: True
+Table 'apod_requests' exists: True
 ```
 
-### 6. Run the daily APOD pipeline
+### 6. Run the daily APOD pipeline or Telegram bot
 
 ```powershell
-# Fetch the latest APOD
+# Daily automatic delivery to Telegram (skips if daily_sent_at is already set)
 python -m misty.main
 
-# Fetch a specific date (YYMMDD or YYYY-MM-DD)
+# Manual CLI fetch/cache for a specific date (does not send to Telegram)
 python -m misty.main --date 260101
 python -m misty.main --date 2026-01-01
+
+# Start the interactive Telegram bot (long polling)
+python -m misty.bot
 ```
 
 ### 7. Run the tests
@@ -123,6 +129,25 @@ pytest
 ```
 
 If PostgreSQL is stopped, the live database tests are skipped automatically.
+
+---
+
+## Logs
+
+Misty writes logs to both the console and `logs/misty.log` (ignored by Git) using rotating log
+files (2 MB max per file, up to 3 backup files: `misty.log.1`, `misty.log.2`, `misty.log.3`).
+
+To inspect recent logs in PowerShell:
+
+```powershell
+Get-Content logs\misty.log -Tail 50
+```
+
+To follow logs live while running the bot:
+
+```powershell
+Get-Content logs\misty.log -Tail 50 -Wait
+```
 
 ---
 

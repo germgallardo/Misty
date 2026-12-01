@@ -221,10 +221,25 @@ CREATE TABLE IF NOT EXISTS apod_entries (
     copyright           TEXT,                       -- attribution / rights holder
     alt_text            TEXT,                       -- accessibility description (from 'alt')
     fetched_at          TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-    sent_at             TIMESTAMPTZ,                -- set when Telegram delivery is confirmed
-    telegram_message_id BIGINT,                     -- Telegram message ID for future reference
+    request_count       INTEGER      NOT NULL DEFAULT 0,
+    last_requested_at   TIMESTAMPTZ,
+    last_sent_at        TIMESTAMPTZ,                -- last manual or daily Telegram send
+    daily_sent_at       TIMESTAMPTZ,                -- daily automatic Telegram send
+    telegram_message_id BIGINT,                     -- Telegram message ID for daily delivery
     rating              SMALLINT,                   -- 👍=1, neutral=0, 👎=-1
     is_favorite         BOOLEAN      NOT NULL DEFAULT FALSE
+);
+```
+
+### `apod_requests` — Phase 2 ✅ (in `sql/schema.sql`)
+
+```sql
+CREATE TABLE IF NOT EXISTS apod_requests (
+    id           BIGSERIAL    PRIMARY KEY,
+    apod_date    DATE         NOT NULL REFERENCES apod_entries(apod_date) ON DELETE CASCADE,
+    title        TEXT         NOT NULL,
+    requested_at TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    source       TEXT         NOT NULL CHECK (source IN ('telegram', 'cli', 'daily'))
 );
 ```
 

@@ -72,19 +72,50 @@ Run `pytest` (all tests pass) and run `python -m misty.main` twice in a row: the
 
 ---
 
-## Phase 2 — Telegram Bot and Daily Automation ⬜
+## Phase 2 — Telegram Bot and Daily Automation ✅
 
-**Goal:** Send the daily APOD to Telegram and schedule the pipeline to run automatically every day.
+**Goal:** Integrate Telegram into Misty to send the daily APOD automatically and allow on-demand APOD queries through Telegram. Run everything locally, without requiring cloud hosting or a remote server.
 
 ### Tasks
 
-- ⬜ Create a Telegram bot via `@BotFather`; add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to `.env` and `config.py`
-- ⬜ `src/misty/notifier.py` — formats and sends the APOD with `python-telegram-bot`:
-  - Sends the image (or a video link when `media_type = 'video'`) with title and explanation
-  - Skips sending if `sent_at` is already set for today
-  - Records `sent_at` and `telegram_message_id` in `apod_entries` after confirmed delivery
-- ⬜ Add `python-telegram-bot` to `requirements.txt`
-- ⬜ Configure Windows Task Scheduler to run `src/misty/main.py` daily at a chosen time
+- ✅ Create a Telegram bot via @BotFather and configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env` and `src/misty/config.py`.
+- ✅ Add `python-telegram-bot` to project dependencies.
+- ✅ Extend `sql/schema.sql`, `src/misty/models.py`, and `src/misty/storage.py` with `request_count`, `last_requested_at`, `last_sent_at`, `daily_sent_at`, and the transactional `apod_requests` history table.
+- ✅ `src/misty/notifier.py` — format and send APOD entries:
+  - Send images directly to Telegram.
+  - Send videos directly when the URL points to a compatible, accessible video file.
+  - Fall back to a video link when direct delivery is not possible.
+  - Include the title, date, and full explanation, handling Telegram caption length limits.
+- ✅ Integrate Telegram notifications into the existing daily pipeline (`src/misty/main.py`):
+  - Check PostgreSQL cache before calling NASA (`get_or_fetch_apod`).
+  - Skip delivery if `daily_sent_at` is already set.
+  - Record `daily_sent_at`, `last_sent_at`, and `telegram_message_id` after confirmed delivery.
+  - Allow retrying entries that are stored but have not been sent.
+- ✅ `src/misty/bot.py` — implement the interactive Telegram bot:
+  - Use long polling to receive incoming updates.
+  - Restrict access strictly to `TELEGRAM_CHAT_ID`.
+  - `/start` — welcome message and usage instructions.
+  - `/apod` — send the latest APOD.
+  - `/apod YYMMDD` — retrieve an APOD by date.
+  - `/apod YYYY-MM-DD` — support the alternative date format.
+  - Update `last_sent_at` on manual sends without modifying `daily_sent_at` or `telegram_message_id`.
+  - Reuse the existing APOD fetching, date parsing and storage logic.
+- ✅ Keep the interactive bot and daily pipeline as separate processes:
+  - `python -m misty.bot` — keep the bot listening for Telegram commands.
+  - `python -m misty.main` — execute the daily pipeline.
+- ✅ Configure Windows Task Scheduler to run `python -m misty.main` daily at a chosen time.
+- ✅ Document local setup, execution and troubleshooting in the `README`.
+
+### Verification
+
+- Start the bot locally and send `/start` through Telegram.
+- Send `/apod` and verify that the latest APOD is returned.
+- Send `/apod 260101` and `/apod 2026-01-01` and verify that the correct historical APOD is returned.
+- Verify that images appear directly in Telegram and that videos are sent directly when supported, with a link fallback otherwise.
+- Trigger the daily pipeline manually and confirm that the APOD is delivered.
+- Confirm in PostgreSQL that `sent_at` and `telegram_message_id` are recorded after successful scheduled delivery.
+- Run the daily pipeline again and confirm that the same APOD is not sent twice.
+- Test failure scenarios and verify that unsuccessful deliveries are not marked as sent.
 
 ### Verification
 

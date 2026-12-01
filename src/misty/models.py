@@ -17,7 +17,10 @@ class ApodEntry:
     copyright: str | None = None
     alt_text: str | None = None
     fetched_at: datetime | None = None
-    sent_at: datetime | None = None
+    request_count: int = 0
+    last_requested_at: datetime | None = None
+    last_sent_at: datetime | None = None
+    daily_sent_at: datetime | None = None
     telegram_message_id: int | None = None
     rating: int | None = None
     is_favorite: bool = False
